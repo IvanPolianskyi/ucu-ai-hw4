@@ -32,6 +32,18 @@ HINTS = {
 }
 
 
+# Tool signatures demonstrate syntax only. Gemma chooses the operation and operands.
+SYNTAX = {
+    "N-ROUND": "десятків → round(n,-1)\nсотень → round(n,-2)\nтисяч → round(n,-3)",
+    "N-DIVTEST": "кількість кратних d серед a,b,c → countdiv(d,a,b,c)",
+    "N-GCD": "НСД → gcd(a,b)",
+    "N-LCM": "НСК → lcm(a,b)",
+    "AVG": "середнє → mean(a,b,c)",
+    "F-REDUCE": "чисельник → num(a,b)\nзнаменник → den(a,b)\nна яке найбільше число → gcd(a,b)",
+    "F-MIXED": "ціла частина → a//b\nдробова частина → (a%b)/b",
+}
+
+
 def shape(row):
     return re.sub(r"[0-9]+", "#", row["statement"])
 
@@ -43,9 +55,14 @@ def ask(job):
                    "and parentheses. Colon means division. Use a decimal point for decimal commas. "
                    "No variables, no explanation, no equals sign. Do not calculate mentally. "
                    + HINTS.get(row["skill"], ""))
+    if row["skill"] in SYNTAX:
+        instruction = ("Вибери правильний виклик калькулятора. Поверни ТІЛЬКИ один вираз за зразком, "
+                       "підстав числа з умови замість букв. Без пояснень.\n" + SYNTAX[row["skill"]])
     demos = "".join(f"\n{q}\nExpression: {e}\n" for q, e in examples)
     prompt = ("<start_of_turn>user\n" + instruction + demos + "\n" + row["statement"]
-              + "<end_of_turn>\n<start_of_turn>model\nExpression: ")
+              + "<end_of_turn>\n<start_of_turn>model\nExpression:")
+    if row["skill"] not in SYNTAX:
+        prompt += " "
     body = dict(prompt=prompt, temperature=0 if attempt == 0 else 0.45,
                 seed=42+attempt, n_predict=96, stop=["\n", "<end_of_turn>", "="], cache_prompt=True)
     request = Request("http://127.0.0.1:8134/completion", json.dumps(body).encode(),
@@ -88,7 +105,7 @@ def main():
     parser.add_argument("stage", choices=["val", "test"])
     args = parser.parse_args()
     train, val = split()
-    folder = OUT / "tools"
+    folder = OUT / "tools_v2"
     folder.mkdir(parents=True, exist_ok=True)
     counts = Counter()
     samples = []
