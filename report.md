@@ -39,7 +39,7 @@ MamayLM донавчено на Tesla T4 методом QLoRA з 4-бітним 
 
 ## Відтворення та подання
 
-За [інструкцією запуску](https://github.com/Sneezyan123/ucu-ai-hw4/tree/main/code) скрипт `compare.py` порівнює базові моделі, `fallback.py` формує фінальні прогнози, а `lora.py` відтворює обидва навчання. [Результати всіх запусків](https://github.com/Sneezyan123/ucu-ai-hw4/blob/main/code/comparison.csv) наведено на спільній валідації.
+За [інструкцією запуску](https://github.com/IvanPolianskyi/ucu-ai-hw4/tree/main/code) скрипт `compare.py` порівнює базові моделі, `fallback.py` формує фінальні прогнози, а `lora.py` відтворює обидва навчання. [Результати всіх запусків](https://github.com/IvanPolianskyi/ucu-ai-hw4/blob/main/code/comparison.csv) наведено на спільній валідації.
 
 Для Kaggle підготовлено два файли. Перший, `submission.csv`, містить відповіді Gemma з обчисленнями й отримав публічний бал **0,81647**. Другий, `HW4_Gemma_final.csv`, використовує повторний запит. Вибір фінального методу ґрунтується на валідаційній точності.
 
