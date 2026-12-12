@@ -66,7 +66,7 @@ def ask(job):
     if row["skill"] in SYNTAX:
         instruction = ("Вибери правильний виклик калькулятора. Поверни ТІЛЬКИ один вираз за зразком, "
                        "підстав числа з умови замість букв. Без пояснень.\n" + SYNTAX[row["skill"]])
-    if attempt > 0:
+    if attempt > 0 and row["skill"] in REFINE:
         instruction = ("Ти пишеш один вираз для точного калькулятора. Копіюй числа без змін. "
                        "Не виконуй жодних обчислень самостійно. " + REFINE[row["skill"]])
         if row["skill"] == "F-REDUCE":
@@ -74,6 +74,15 @@ def ask(job):
         else:
             instruction += (" Зверни увагу на цільову одиницю. Якщо величина вже в потрібних одиницях, "
                             "залиш її без змін. Покажи всі множення і ділення символами * та /.")
+    if attempt >= 4:
+        instruction = ("Напиши один точний математичний вираз для калькулятора. "
+                       "Копіюй числа з умови без змін, не обчислюй проміжні результати. "
+                       "Використовуй дужки навколо суми перед множенням або діленням. "
+                       "Поверни лише вираз, без знака рівності або пояснення. "
+                       + SYNTAX.get(row["skill"], REFINE.get(row["skill"], HINTS.get(row["skill"], ""))))
+        if "check_answer" in row:
+            instruction += (" Це навчальний приклад. Для перевірки значення виразу має бути "
+                            + row["check_answer"] + ". Покажи операції з початковими числами.")
     demos = "".join(f"\n{q}\nExpression: {e}\n" for q, e in examples)
     prompt = ("<start_of_turn>user\n" + instruction + demos + "\n" + row["statement"]
               + "<end_of_turn>\n<start_of_turn>model\nExpression:")
@@ -92,6 +101,8 @@ def ask(job):
             if retry == 2:
                 raise
             time.sleep(3)
+    if attempt >= 4:
+        expr = expr.split("→")[-1].strip()
     try:
         answer = calculate(expr)
     except (ArithmeticError, ValueError, TypeError, SyntaxError, RecursionError):
