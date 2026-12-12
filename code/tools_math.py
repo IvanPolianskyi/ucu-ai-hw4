@@ -1,0 +1,123 @@
+"""Gemma tool use with demonstrations verified only on the training split."""
+import argparse
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from difflib import SequenceMatcher
+import json
+import re
+import time
+from urllib.request import Request, urlopen
+
+from calculator import calculate
+from run import OUT, canonical, read, split
+
+HINTS = {
+    "N-ROUND": "Use round(n,-1) for tens, round(n,-2) for hundreds, round(n,-3) for thousands.",
+    "N-DIVTEST": "Use countdiv(divisor, n1, n2, ...) to count multiples. Put the divisor FIRST, then all eight numbers.",
+    "N-GCD": "Use gcd(a,b) for greatest common divisor.",
+    "N-LCM": "Use lcm(a,b) for least common multiple.",
+    "N-DIVREM": "Use // for integer quotient (неповна частка), % for remainder (остача).",
+    "F-MIXED": "For fractional part use (a%b)/b. For whole part use a//b.",
+    "F-REDUCE": "Use num(a,b) for reduced numerator (чисельник), den(a,b) for reduced denominator (знаменник), gcd(a,b) for largest common divisor.",
+    "G-AREA": "Use sqrt(n) for square root.",
+    "AVG": "Use mean(a,b,c,...) with all measurements.",
+    "P-PCT": "Decide if you need the percentage of a total or the original total from its part. Percentage means /100.",
+    "MOTION": "Distance = speed * time. For objects moving towards each other add their speeds. Check which quantity is unknown.",
+    "U-LEN": "1 km = 1000 m, 1 m = 10 dm = 100 cm = 1000 mm. Check target units.",
+    "U-MASS": "1 т = 10 ц = 1000 кг. 1 ц = 100 кг. 1 кг = 1000 г.",
+    "U-TIME": "1 год = 60 хв, 1 хв = 60 с. Check target units.",
+    "EQ-MUL": "Isolate x using inverse operations. Colon is division. If x is the divisor, divide dividend by quotient.",
+    "EQ-ADD-SUB": "Isolate x using inverse operations. Pay attention to the position of x.",
+    "N-POWER": "Use ** for powers. Superscript ² means **2, ³ means **3.",
+}
+
+
+def shape(row):
+    return re.sub(r"[0-9]+", "#", row["statement"])
+
+
+def ask(job):
+    row, examples, attempt = job
+    instruction = ("Translate this Ukrainian math problem into ONE unevaluated Python arithmetic expression "
+                   "that computes exactly the requested answer. Copy the original numbers. Use + - * / // % ** "
+                   "and parentheses. Colon means division. Use a decimal point for decimal commas. "
+                   "No variables, no explanation, no equals sign. Do not calculate mentally. "
+                   + HINTS.get(row["skill"], ""))
+    demos = "".join(f"\n{q}\nExpression: {e}\n" for q, e in examples)
+    prompt = ("<start_of_turn>user\n" + instruction + demos + "\n" + row["statement"]
+              + "<end_of_turn>\n<start_of_turn>model\nExpression: ")
+    body = dict(prompt=prompt, temperature=0 if attempt == 0 else 0.45,
+                seed=42+attempt, n_predict=96, stop=["\n", "<end_of_turn>", "="], cache_prompt=True)
+    request = Request("http://127.0.0.1:8134/completion", json.dumps(body).encode(),
+                      {"Content-Type": "application/json"})
+    for retry in range(3):
+        try:
+            with urlopen(request, timeout=300) as response:
+                expr = json.load(response)["content"].strip().strip("`").strip()
+            break
+        except OSError:
+            if retry == 2:
+                raise
+            time.sleep(3)
+    try:
+        answer = calculate(expr)
+    except (ArithmeticError, ValueError, TypeError, SyntaxError, RecursionError):
+        answer = None
+    return dict(id=row["id"], expr=expr, prediction=answer, attempt=attempt)
+
+
+def generate(jobs, path):
+    cache = {}
+    if path.exists():
+        for line in path.read_text(encoding="utf8").splitlines():
+            rec = json.loads(line)
+            cache[rec["id"], rec["attempt"]] = rec
+    pending = [job for job in jobs if (job[0]["id"], job[2]) not in cache]
+    with path.open("a", encoding="utf8") as file, ThreadPoolExecutor(24) as pool:
+        for i, rec in enumerate(pool.map(ask, pending), 1):
+            cache[rec["id"], rec["attempt"]] = rec
+            file.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            file.flush()
+            if i % 100 == 0 or i == len(pending):
+                print(path.name, i, "/", len(pending), time.strftime("%H:%M:%S"), flush=True)
+    return cache
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("stage", choices=["val", "test"])
+    args = parser.parse_args()
+    train, val = split()
+    folder = OUT / "tools"
+    folder.mkdir(parents=True, exist_ok=True)
+    counts = Counter()
+    samples = []
+    for row in train:
+        key = row["skill"], shape(row)
+        counts[key] += 1
+        if counts[key] <= 3:
+            samples.append((row, [], 0))
+    bank = generate(samples, folder/"train.jsonl")
+    demos = defaultdict(list)
+    for row, _, _ in samples:
+        rec = bank[row["id"], 0]
+        if rec["prediction"] == canonical(row["answer"]) and re.search(r"[+*/%()-]", rec["expr"]):
+            demos[row["skill"]].append((shape(row), row["statement"], rec["expr"]))
+    print("Verified demonstrations", sum(map(len, demos.values())), flush=True)
+    rows = val if args.stage == "val" else read("test.csv")
+    jobs = []
+    for row in rows:
+        query = shape(row)
+        matches = sorted(demos[row["skill"]], key=lambda d: SequenceMatcher(None, query, d[0]).ratio(), reverse=True)
+        examples = [(q, e) for _, q, e in matches[:2]]
+        jobs.append((row, examples, 0))
+    results = generate(jobs, folder/(args.stage+".jsonl"))
+    if args.stage == "val":
+        for skill in sorted(set(r["skill"] for r in rows)):
+            group = [r for r in rows if r["skill"] == skill]
+            print(skill, sum(results[r["id"],0]["prediction"] == canonical(r["answer"]) for r in group), len(group))
+        print("Correct", sum(results[r["id"],0]["prediction"] == canonical(r["answer"]) for r in rows), len(rows))
+
+
+if __name__ == "__main__":
+    main()
