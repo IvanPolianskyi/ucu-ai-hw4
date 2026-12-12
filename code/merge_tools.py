@@ -31,7 +31,7 @@ def read_programs(path, rows):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("stage", choices=["val", "test"])
-    p.add_argument("--programs", type=Path, default=OUT/"tools")
+    p.add_argument("--programs", type=Path, default=OUT/"tools_v2")
     p.add_argument("--baseline", type=Path, default=OUT/"gemma")
     p.add_argument("--csv", type=Path)
     args = p.parse_args()
@@ -50,7 +50,15 @@ def main():
     votes = read_programs(args.programs/(args.stage+".jsonl"), rows)
     merged = {}
     for i, options in votes.items():
-        prediction = Counter(options).most_common(1)[0][0] if options else base[i]
+        prediction = base[i]
+        if options:
+            # Prefer the targeted majority. Fall back to the initial model on ties.
+            votes_for_retry = Counter(options[1:])
+            prediction = options[0]
+            if votes_for_retry:
+                winner, count = votes_for_retry.most_common(1)[0]
+                if count >= 2:
+                    prediction = winner
         if prediction is None or canonical(prediction) != prediction:
             raise ValueError("Non-canonical prediction")
         merged[i] = dict(prediction=prediction, reply=json.dumps(options))

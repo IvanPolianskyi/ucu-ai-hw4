@@ -48,6 +48,14 @@ def shape(row):
     return re.sub(r"[0-9]+", "#", row["statement"])
 
 
+REFINE = {
+    "U-LEN": "1 км = 1000 м. 1 м = 10 дм = 100 см = 1000 мм. 1 дм = 10 см = 100 мм. 1 см = 10 мм.",
+    "U-MASS": "1 т = 10 ц. 1 ц = 100 кг. 1 т = 1000 кг. 1 кг = 1000 г. Центнер позначається ц.",
+    "U-TIME": "1 год = 60 хв. 1 хв = 60 с. 1 год = 3600 с.",
+    "F-REDUCE": SYNTAX["F-REDUCE"],
+}
+
+
 def ask(job):
     row, examples, attempt = job
     instruction = ("Translate this Ukrainian math problem into ONE unevaluated Python arithmetic expression "
@@ -58,12 +66,20 @@ def ask(job):
     if row["skill"] in SYNTAX:
         instruction = ("Вибери правильний виклик калькулятора. Поверни ТІЛЬКИ один вираз за зразком, "
                        "підстав числа з умови замість букв. Без пояснень.\n" + SYNTAX[row["skill"]])
+    if attempt > 0:
+        instruction = ("Ти пишеш один вираз для точного калькулятора. Копіюй числа без змін. "
+                       "Не виконуй жодних обчислень самостійно. " + REFINE[row["skill"]])
+        if row["skill"] == "F-REDUCE":
+            instruction += " Передай у функцію ОБИДВА ПОЧАТКОВІ числа без попереднього скорочення."
+        else:
+            instruction += (" Зверни увагу на цільову одиницю. Якщо величина вже в потрібних одиницях, "
+                            "залиш її без змін. Покажи всі множення і ділення символами * та /.")
     demos = "".join(f"\n{q}\nExpression: {e}\n" for q, e in examples)
     prompt = ("<start_of_turn>user\n" + instruction + demos + "\n" + row["statement"]
               + "<end_of_turn>\n<start_of_turn>model\nExpression:")
-    if row["skill"] not in SYNTAX:
+    if not attempt and row["skill"] not in SYNTAX:
         prompt += " "
-    body = dict(prompt=prompt, temperature=0 if attempt == 0 else 0.45,
+    body = dict(prompt=prompt, temperature=0 if attempt < 2 else 0.45,
                 seed=42+attempt, n_predict=96, stop=["\n", "<end_of_turn>", "="], cache_prompt=True)
     request = Request("http://127.0.0.1:8134/completion", json.dumps(body).encode(),
                       {"Content-Type": "application/json"})
@@ -100,13 +116,39 @@ def generate(jobs, path):
     return cache
 
 
+def refine(train, rows, folder, stage):
+    # For unit conversions, even a close verbal match can require a different scale.
+    training = [r for r in train if r["skill"] in REFINE]
+    bank = generate([(r, [], a) for a in (1, 2, 3) for r in training], folder/"refine_train.jsonl")
+    demos = defaultdict(list)
+    for r in training:
+        for a in (1, 2, 3):
+            rec = bank[r["id"], a]
+            if rec["prediction"] == canonical(r["answer"]) and re.search(r"[+*/%()-]", rec["expr"]):
+                demos[shape(r)].append((r["statement"], rec["expr"]))
+                break
+    jobs = []
+    for r in rows:
+        if r["skill"] not in REFINE:
+            continue
+        pool = demos[shape(r)]
+        for a in (1, 2, 3):
+            examples = (pool[a-1:] + pool[:a-1])[:2] if a != 2 else []
+            jobs.append((r, examples, a))
+    generate(jobs, folder/(stage+".jsonl"))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("stage", choices=["val", "test"])
+    parser.add_argument("--refine", action="store_true", help="Vote on unit conversions and fraction reduction")
     args = parser.parse_args()
     train, val = split()
     folder = OUT / "tools_v2"
     folder.mkdir(parents=True, exist_ok=True)
+    if args.refine:
+        refine(train, val if args.stage == "val" else read("test.csv"), folder, args.stage)
+        return
     counts = Counter()
     samples = []
     for row in train:
