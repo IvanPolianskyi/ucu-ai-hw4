@@ -34,6 +34,7 @@ def main():
     p.add_argument("--programs", type=Path, default=OUT/"tools_v2")
     p.add_argument("--baseline", type=Path, default=OUT/"gemma")
     p.add_argument("--csv", type=Path)
+    p.add_argument("--rank", action="store_true")
     args = p.parse_args()
     if args.stage == "val":
         _, rows = split()
@@ -61,7 +62,10 @@ def main():
         if prediction is None or canonical(prediction) != prediction:
             raise ValueError("Non-canonical prediction")
         merged[i] = dict(prediction=prediction, reply=json.dumps(options))
-    folder = OUT/"gemma"/"calculator"/args.stage
+    if args.rank:
+        from rank_math import rerank
+        rerank(args.programs, args.stage, rows, merged)
+    folder = OUT/"gemma"/("ranked" if args.rank else "calculator")/args.stage
     folder.mkdir(parents=True, exist_ok=True)
     print("Fallbacks", sum(0 not in v for v in votes.values()))
     print("Changes", sum(r["prediction"] != base[i] for i, r in merged.items()))

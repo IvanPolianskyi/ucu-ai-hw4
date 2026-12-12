@@ -1,4 +1,7 @@
 run,correct,total,accuracy,invalid,listed_error
+gemma/ranked,155,155,1.0,0,0
+gemma/calculator,154,155,0.9935483870967742,0,0
+gemma/calculator-single,152,155,0.9806451612903225,0,0
 gemma/reason-direct,123,155,0.7935483870967742,0,0
 gemma/reason,119,155,0.7677419354838709,15,0
 mamay-lora,118,155,0.7612903225806451,0,8
