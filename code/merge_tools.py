@@ -11,7 +11,7 @@ from run import OUT, canonical, read, score, split, submission
 
 
 def read_programs(path, rows):
-    votes = {r["id"]: [] for r in rows}
+    votes = {r["id"]: {} for r in rows}
     seen = set()
     for line in path.read_text(encoding="utf8").splitlines():
         rec = json.loads(line)
@@ -22,7 +22,7 @@ def read_programs(path, rows):
         if rec["prediction"] is not None:
             if calculate(rec["expr"]) != rec["prediction"]:
                 raise ValueError("Calculator mismatch")
-            votes[rec["id"]].append(rec["prediction"])
+            votes[rec["id"]][rec["attempt"]] = rec["prediction"]
     if not all((i, 0) in seen for i in votes):
         raise ValueError("Incomplete model run")
     return votes
@@ -50,11 +50,10 @@ def main():
     votes = read_programs(args.programs/(args.stage+".jsonl"), rows)
     merged = {}
     for i, options in votes.items():
-        prediction = base[i]
-        if options:
+        prediction = options.get(0, base[i])
+        if len(options) > 1:
             # Prefer the targeted majority. Fall back to the initial model on ties.
-            votes_for_retry = Counter(options[1:])
-            prediction = options[0]
+            votes_for_retry = Counter(a for k, a in options.items() if k)
             if votes_for_retry:
                 winner, count = votes_for_retry.most_common(1)[0]
                 if count >= 2:
@@ -64,7 +63,7 @@ def main():
         merged[i] = dict(prediction=prediction, reply=json.dumps(options))
     folder = OUT/"gemma"/"calculator"/args.stage
     folder.mkdir(parents=True, exist_ok=True)
-    print("Fallbacks", sum(not v for v in votes.values()))
+    print("Fallbacks", sum(0 not in v for v in votes.values()))
     print("Changes", sum(r["prediction"] != base[i] for i, r in merged.items()))
     if args.stage == "val":
         score(rows, merged, folder)

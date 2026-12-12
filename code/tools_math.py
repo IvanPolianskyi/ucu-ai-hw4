@@ -140,12 +140,14 @@ def refine(train, rows, folder, stage):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("stage", choices=["val", "test"])
+    parser.add_argument("stage", choices=["val", "test", "audit"])
     parser.add_argument("--refine", action="store_true", help="Vote on unit conversions and fraction reduction")
     args = parser.parse_args()
     train, val = split()
     folder = OUT / "tools_v2"
     folder.mkdir(parents=True, exist_ok=True)
+    if args.refine and args.stage == "audit":
+        parser.error("Audit excludes demonstrations from the first pass only")
     if args.refine:
         refine(train, val if args.stage == "val" else read("test.csv"), folder, args.stage)
         return
@@ -164,6 +166,9 @@ def main():
             demos[row["skill"]].append((shape(row), row["statement"], rec["expr"]))
     print("Verified demonstrations", sum(map(len, demos.values())), flush=True)
     rows = val if args.stage == "val" else read("test.csv")
+    if args.stage == "audit":
+        used = {r["statement"].strip() for r, _, _ in samples}
+        rows = [r for r in train if r["statement"].strip() not in used]
     jobs = []
     for row in rows:
         query = shape(row)
@@ -171,7 +176,7 @@ def main():
         examples = [(q, e) for _, q, e in matches[:2]]
         jobs.append((row, examples, 0))
     results = generate(jobs, folder/(args.stage+".jsonl"))
-    if args.stage == "val":
+    if args.stage in ("val", "audit"):
         for skill in sorted(set(r["skill"] for r in rows)):
             group = [r for r in rows if r["skill"] == skill]
             print(skill, sum(results[r["id"],0]["prediction"] == canonical(r["answer"]) for r in group), len(group))
