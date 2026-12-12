@@ -58,7 +58,7 @@ def main():
 
 
 TARGETS = {"U-LEN", "U-MASS", "U-TIME", "F-REDUCE", "MOTION", "P-PCT", "WORD-2",
-           "EQ-ADD-SUB", "EQ-MUL", "G-AREA", "F-MIXED", "N-ROUND"}
+           "EQ-ADD-SUB", "EQ-MUL", "G-AREA", "F-MIXED", "N-ROUND", "D-MUL10", "N-DIVTEST"}
 
 if __name__ == "__main__":
     main()
