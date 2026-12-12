@@ -1,0 +1,6 @@
+/data/
+/runs/
+__pycache__/
+/colab_results/
+/HW4*.ipynb
+/HW4*.csv
